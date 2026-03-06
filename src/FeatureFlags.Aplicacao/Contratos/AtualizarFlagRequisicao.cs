@@ -1,0 +1,1 @@
+namespace FeatureFlags.Aplicacao.Contratos; public record AtualizarFlagRequisicao(string Descricao,bool AtivaGlobalmente,int PercentualRollout,List<string> UsuariosPermitidos,List<string> UsuariosBloqueados);

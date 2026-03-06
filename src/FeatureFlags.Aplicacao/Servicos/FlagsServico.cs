@@ -1,0 +1,13 @@
+using FeatureFlags.Aplicacao.Abstracoes; using FeatureFlags.Aplicacao.Contratos; using FeatureFlags.Dominio.Entidades;
+namespace FeatureFlags.Aplicacao.Servicos;
+public class FlagsServico
+{
+    private readonly IRepositorioFlags _repo; private readonly ICacheFlags _cache; private readonly MotorRegrasFlags _motor;
+    public FlagsServico(IRepositorioFlags repo, ICacheFlags cache, MotorRegrasFlags motor){ _repo = repo; _cache = cache; _motor = motor; }
+    public async Task<Guid> CriarAsync(CriarFlagRequisicao req, CancellationToken ct){ var existente = await _repo.ObterPorNomeAmbienteAsync(req.Nome, req.Ambiente, ct); if (existente is not null) throw new InvalidOperationException("Já existe uma flag com este nome neste ambiente."); var flag = new FeatureFlag{ Nome=req.Nome, Descricao=req.Descricao, Ambiente=req.Ambiente, AtivaGlobalmente=req.AtivaGlobalmente, PercentualRollout=req.PercentualRollout, UsuariosPermitidosCsv=string.Join(",", req.UsuariosPermitidos ?? []), UsuariosBloqueadosCsv=string.Join(",", req.UsuariosBloqueados ?? [])}; await _repo.AdicionarAsync(flag, ct); await _repo.SalvarAsync(ct); return flag.Id; }
+    public Task<List<FeatureFlag>> ListarAsync(CancellationToken ct)=> _repo.ListarAsync(ct);
+    public async Task AtualizarAsync(Guid id, AtualizarFlagRequisicao req, CancellationToken ct){ var flag = await _repo.ObterPorIdAsync(id, ct) ?? throw new KeyNotFoundException("Flag não encontrada."); flag.Atualizar(req.Descricao, req.AtivaGlobalmente, req.PercentualRollout, req.UsuariosPermitidos, req.UsuariosBloqueados); await _repo.SalvarAsync(ct); await _cache.RemoverAsync($"{flag.Ambiente}:{flag.Nome}", ct); }
+    public async Task RemoverAsync(Guid id, CancellationToken ct){ var flag = await _repo.ObterPorIdAsync(id, ct) ?? throw new KeyNotFoundException("Flag não encontrada."); await _repo.RemoverAsync(flag, ct); await _repo.SalvarAsync(ct); await _cache.RemoverAsync($"{flag.Ambiente}:{flag.Nome}", ct); }
+    public async Task<ResultadoAvaliacaoDto> AvaliarAsync(AvaliarFlagRequisicao req, CancellationToken ct){ var chave = $"{req.Ambiente}:{req.NomeFlag}"; var flag = await _cache.ObterAsync(chave, ct) ?? await _repo.ObterPorNomeAmbienteAsync(req.NomeFlag, req.Ambiente, ct) ?? throw new KeyNotFoundException("Feature flag não encontrada."); await _cache.GravarAsync(chave, flag, TimeSpan.FromMinutes(5), ct); var (habilitada,motivo) = _motor.Avaliar(flag, req.UsuarioId); return new ResultadoAvaliacaoDto(req.NomeFlag, req.Ambiente, req.UsuarioId, habilitada, motivo); }
+    public Task LimparCacheAsync(CancellationToken ct)=> _cache.LimparAsync(ct);
+}

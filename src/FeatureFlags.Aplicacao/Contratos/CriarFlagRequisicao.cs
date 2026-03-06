@@ -1,0 +1,1 @@
+namespace FeatureFlags.Aplicacao.Contratos; public record CriarFlagRequisicao(string Nome,string Descricao,string Ambiente,bool AtivaGlobalmente,int PercentualRollout,List<string> UsuariosPermitidos,List<string> UsuariosBloqueados);

@@ -1,0 +1,23 @@
+using System.Text; using FluentValidation.AspNetCore; using Microsoft.AspNetCore.Authentication.JwtBearer; using Microsoft.EntityFrameworkCore; using Microsoft.IdentityModel.Tokens; using OpenTelemetry.Metrics; using OpenTelemetry.Trace; using Serilog; using FeatureFlags.Aplicacao.Abstracoes; using FeatureFlags.Aplicacao.Servicos; using FeatureFlags.Aplicacao.Validacoes; using FeatureFlags.Infraestrutura.Cache; using FeatureFlags.Infraestrutura.Persistencia;
+var builder = WebApplication.CreateBuilder(args);
+builder.Host.UseSerilog((ctx, lc) => lc.ReadFrom.Configuration(ctx.Configuration).WriteTo.Console());
+builder.Services.AddControllers().AddJsonOptions(o => o.JsonSerializerOptions.WriteIndented = true);
+builder.Services.AddEndpointsApiExplorer(); builder.Services.AddSwaggerGen();
+var cs = builder.Configuration.GetConnectionString("SqlServer") ?? builder.Configuration["ConnectionStrings:SqlServer"];
+builder.Services.AddDbContext<FeatureFlagsDbContext>(opt => opt.UseSqlServer(cs));
+builder.Services.AddScoped<IRepositorioFlags, RepositorioFlags>();
+builder.Services.AddSingleton<ICacheFlags, CacheFlagsMemoria>();
+builder.Services.AddSingleton<MotorRegrasFlags>();
+builder.Services.AddScoped<FlagsServico>();
+builder.Services.AddFluentValidationAutoValidation();
+builder.Services.AddValidatorsFromAssemblyContaining<CriarFlagValidador>();
+var jwtKey = builder.Configuration["Jwt:Key"] ?? "chave_super_secreta";
+var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "FeatureFlags";
+var jwtAudience = builder.Configuration["Jwt:Audience"] ?? "FeatureFlags";
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options => { options.TokenValidationParameters = new TokenValidationParameters { ValidateIssuer = true, ValidateAudience = true, ValidateLifetime = true, ValidateIssuerSigningKey = true, ValidIssuer = jwtIssuer, ValidAudience = jwtAudience, IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)) }; });
+builder.Services.AddAuthorization(); builder.Services.AddHealthChecks();
+builder.Services.AddOpenTelemetry().WithTracing(t => t.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddConsoleExporter()).WithMetrics(m => m.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddConsoleExporter());
+var app = builder.Build();
+using (var scope = app.Services.CreateScope()) { var db = scope.ServiceProvider.GetRequiredService<FeatureFlagsDbContext>(); db.Database.Migrate(); }
+app.UseSwagger(); app.UseSwaggerUI(); app.UseSerilogRequestLogging(); app.UseAuthentication(); app.UseAuthorization();
+app.MapHealthChecks("/health"); app.MapControllers(); app.Run();
